@@ -4,3 +4,8 @@ pandas>=2.1.0
 numpy>=1.26.0
 matplotlib>=3.8.0
 seaborn>=0.13.0
+hopsworks==5.2.5
+pyarrow
+confluent-kafka
+scikit-learn>=1.4.0
+statsmodels>=0.14.0

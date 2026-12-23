@@ -9,7 +9,7 @@ def fetch_hourly_weather(lat: float, lon: float, days: int = 7) -> pd.DataFrame:
     end_date = (datetime.now(timezone.utc) - timedelta(days=1)).date()
     start_date = end_date - timedelta(days=days)
 
-    url = "https://archive-api.open-meteo.com/v1/archive"
+    url = "https://historical-forecast-api.open-meteo.com/v1/forecast"
     params = {
         "latitude": lat,
         "longitude": lon,
@@ -77,15 +77,9 @@ def fetch_current_aqicn(lat: float, lon: float, token: str | None) -> dict:
 
 if __name__ == "__main__":
     print(f"Collecting data for {CITY_NAME} ({LAT}, {LON})...")
-
     weather_df = fetch_hourly_weather(LAT, LON, days=7)
     aqi_df = fetch_hourly_aqi(LAT, LON, days=7)
-
     df = pd.merge(weather_df, aqi_df, on="timestamp_utc", how="inner").sort_values("timestamp_utc")
     df.to_csv("data/raw_hourly.csv", index=False)
-
-    current_aqi = fetch_current_aqicn(LAT, LON, AQICN_TOKEN)
-
     print("Saved rows:", len(df))
     print("From:", df["timestamp_utc"].min(), "To:", df["timestamp_utc"].max())
-    print("Current AQICN:", current_aqi)
