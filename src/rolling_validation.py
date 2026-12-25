@@ -1,576 +1,276 @@
-
 import os
-import random
 import warnings
 import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
-
-from statsmodels.tsa.statespace.sarimax import SARIMAX
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import Ridge
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
-from sklearn.metrics import mean_absolute_error, mean_squared_error
+from statsmodels.tsa.statespace.sarimax import SARIMAX
 
-
-# ================= CONFIGURATION =================
+warnings.filterwarnings("ignore")
 
 DATA_PATH = "data/processed_hourly.csv"
 RESULT_PATH = "reports/rolling_validation_results.csv"
+SUMMARY_PATH = "reports/model_comparison.csv"
+BEST_PATH = "reports/best_models.csv"
 
 TARGETS = [
-    "temperature_2m",
-    "us_aqi",
-    "precipitation",
-    "relative_humidity_2m",
-    "uv_index",
-    "wind_speed_10m",
-    "wind_direction_10m",
+    "temperature_2m", "us_aqi", "precipitation",
+    "relative_humidity_2m", "uv_index",
+    "wind_speed_10m", "wind_direction_10m",
 ]
-
-LAGS = [1, 3, 24]
 HORIZON = 24
 FOLD_ORIGINS = [96, 120, 144]
-
-SEQUENCE_LENGTH = 24
-LSTM_EPOCHS = 60
-
-DEVICE = torch.device("cpu")
+LOOKBACK = 24
 
 
-# ================= REPRODUCIBILITY =================
-
-def set_seed(seed=42):
-    random.seed(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
-
-
-# ================= FEATURE ENGINEERING =================
-
-def make_features(history, timestamp):
-    row = {
-        "hour": timestamp.hour,
-        "day_of_week": timestamp.dayofweek,
-        "month": timestamp.month,
-    }
-
-    for target in TARGETS:
-        values = history[target].to_numpy()
-
-        if target == "wind_direction_10m":
-            radians = np.deg2rad(values)
-
-            for lag in LAGS:
-                row[f"wind_sin_lag_{lag}"] = np.sin(radians[-lag])
-                row[f"wind_cos_lag_{lag}"] = np.cos(radians[-lag])
-        else:
-            for lag in LAGS:
-                row[f"{target}_lag_{lag}"] = values[-lag]
-
-            row[f"{target}_rolling_mean_3"] = np.mean(values[-3:])
-
-    return row
-
-
-# ================= METRICS =================
-
-def circular_errors(actual, predicted):
-    return (predicted - actual + 180) % 360 - 180
-
-
-def calculate_metrics(actual, predicted, target):
-    if target == "wind_direction_10m":
-        errors = circular_errors(actual, predicted)
-    else:
-        errors = predicted - actual
-
-    mae = np.mean(np.abs(errors))
-    rmse = np.sqrt(np.mean(errors ** 2))
-
-    return mae, rmse
-
-
-# ================= RANDOM FOREST AND RIDGE =================
-
-def train_models(history):
-    X = []
-    Y = {target: [] for target in TARGETS}
-    Y["wind_direction_sin"] = []
-    Y["wind_direction_cos"] = []
-
-    for i in range(24, len(history)):
-        features = make_features(
-            history.iloc[:i],
-            history.iloc[i]["timestamp_utc"]
-        )
-        X.append(features)
-
-        for target in TARGETS:
-            value = history.iloc[i][target]
-
-            if target == "wind_direction_10m":
-                radians = np.deg2rad(value)
-                Y["wind_direction_sin"].append(np.sin(radians))
-                Y["wind_direction_cos"].append(np.cos(radians))
-            else:
-                Y[target].append(value)
-
-    X = pd.DataFrame(X)
-    models = {}
-
-    for target in TARGETS:
-        labels = (
-            ["wind_direction_sin", "wind_direction_cos"]
-            if target == "wind_direction_10m"
-            else [target]
-        )
-
-        rf_models = []
-        ridge_models = []
-
-        for label in labels:
-            rf = RandomForestRegressor(
-                n_estimators=200,
-                max_depth=8,
-                min_samples_split=5,
-                random_state=42,
-                n_jobs=1
-            )
-            rf.fit(X, Y[label])
-            rf_models.append(rf)
-
-            ridge = make_pipeline(
-                StandardScaler(),
-                Ridge(alpha=1.0)
-            )
-            ridge.fit(X, Y[label])
-            ridge_models.append(ridge)
-
-        if target == "wind_direction_10m":
-            models[target] = rf_models
-            models[f"{target}_ridge"] = ridge_models
-        else:
-            models[target] = rf_models[0]
-            models[f"{target}_ridge"] = ridge_models[0]
-
-    return models
-
-
-# ================= RECURSIVE FORECASTING =================
-
-def forecast_recursive(history, models, future_timestamps, model_type="rf"):
-    predictions = []
-    history = history.copy()
-
-    for timestamp in future_timestamps:
-        features = pd.DataFrame([
-            make_features(history, timestamp)
-        ])
-
-        next_values = {}
-
-        for target in TARGETS:
-            model_key = (
-                target if model_type == "rf"
-                else f"{target}_ridge"
-            )
-
-            if target == "wind_direction_10m":
-                sin_value = models[model_key][0].predict(features)[0]
-                cos_value = models[model_key][1].predict(features)[0]
-
-                value = np.rad2deg(
-                    np.arctan2(sin_value, cos_value)
-                ) % 360
-            else:
-                value = models[model_key].predict(features)[0]
-
-            if target in [
-                "precipitation",
-                "uv_index",
-                "wind_speed_10m",
-                "us_aqi"
-            ]:
-                value = max(0, value)
-
-            if target == "relative_humidity_2m":
-                value = np.clip(value, 0, 100)
-
-            next_values[target] = value
-
-        predictions.append(next_values)
-
-        new_row = {
-            **next_values,
-            "timestamp_utc": timestamp
-        }
-
-        history = pd.concat(
-            [history, pd.DataFrame([new_row])],
-            ignore_index=True
-        )
-
-    return pd.DataFrame(predictions)
-
-
-# ================= LSTM DATA PREPARATION =================
-
-def to_lstm_values(history):
-    values = history[TARGETS].copy()
-
-    direction = np.deg2rad(values["wind_direction_10m"])
-
-    values["wind_sin"] = np.sin(direction)
-    values["wind_cos"] = np.cos(direction)
-
-    values = values.drop(columns=["wind_direction_10m"])
-
-    columns = [
-        "temperature_2m",
-        "us_aqi",
-        "precipitation",
-        "relative_humidity_2m",
-        "uv_index",
-        "wind_speed_10m",
-        "wind_sin",
-        "wind_cos"
-    ]
-
-    return values[columns].to_numpy(dtype=np.float32)
-
-
-# ================= LSTM MODEL =================
-
-class WeatherLSTM(nn.Module):
-
-    def __init__(self, input_size=8, hidden_size=32):
+class LSTMForecaster(nn.Module):
+    def __init__(self, in_dim, out_dim, hidden=32):
         super().__init__()
-
-        self.lstm = nn.LSTM(
-            input_size=input_size,
-            hidden_size=hidden_size,
-            batch_first=True
-        )
-
-        self.fc = nn.Linear(hidden_size, 8)
+        self.lstm = nn.LSTM(in_dim, hidden, batch_first=True)
+        self.fc = nn.Linear(hidden, out_dim)
 
     def forward(self, x):
-        output, _ = self.lstm(x)
-        return self.fc(output[:, -1, :])
+        out, _ = self.lstm(x)
+        return self.fc(out[:, -1, :])
 
 
-def train_lstm(history):
-    values = to_lstm_values(history)
+def circular_diff_deg(a, b):
+    return ((a - b + 180.0) % 360.0) - 180.0
+
+
+def calc_metrics(y_true, y_pred, is_wind=False):
+    y_true = np.asarray(y_true, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
+    if is_wind:
+        err = circular_diff_deg(y_true, y_pred)
+        return float(np.mean(np.abs(err))), float(np.sqrt(np.mean(err ** 2))), float("nan")
+    mae = float(mean_absolute_error(y_true, y_pred))
+    rmse = float(np.sqrt(mean_squared_error(y_true, y_pred)))
+    r2 = float(r2_score(y_true, y_pred)) if np.var(y_true) > 1e-12 else float("nan")
+    return mae, rmse, r2
+
+
+def make_row_features(hist_vals, hist_ts, target):
+    ts = hist_ts[-1]
+    feats = [
+        np.sin(2 * np.pi * ts.hour / 24),
+        np.cos(2 * np.pi * ts.hour / 24),
+        np.sin(2 * np.pi * ts.dayofweek / 7),
+        np.cos(2 * np.pi * ts.dayofweek / 7),
+    ]
+    if target == "wind_direction_10m":
+        rad = np.deg2rad(hist_vals)
+        for lag in [1, 3, 24]:
+            feats.extend([np.sin(rad[-lag]), np.cos(rad[-lag])])
+    else:
+        for lag in [1, 3, 24]:
+            feats.append(hist_vals[-lag])
+        feats.append(float(np.mean(hist_vals[-3:])))
+    return np.asarray(feats, dtype=float)
+
+
+def fit_tabular_models(hist_df, target):
+    vals = hist_df[target].to_numpy(dtype=float)
+    ts = pd.to_datetime(hist_df["timestamp_utc"]).tolist()
+    X, y = [], []
+    for i in range(LOOKBACK, len(vals)):
+        X.append(make_row_features(vals[:i], ts[:i], target))
+        if target == "wind_direction_10m":
+            rad = np.deg2rad(vals[i])
+            y.append([np.sin(rad), np.cos(rad)])
+        else:
+            y.append(vals[i])
+    ridge = make_pipeline(StandardScaler(), Ridge(alpha=1.0))
+    rf = RandomForestRegressor(n_estimators=100, random_state=42, n_jobs=-1)
+    ridge.fit(np.asarray(X, dtype=float), np.asarray(y, dtype=float))
+    rf.fit(np.asarray(X, dtype=float), np.asarray(y, dtype=float))
+    return ridge, rf
+
+
+def fit_lstm(hist_df, target):
+    torch.manual_seed(42)
+    vals = hist_df[target].to_numpy(dtype=float)
+    if target == "wind_direction_10m":
+        rad = np.deg2rad(vals)
+        series = np.column_stack([np.sin(rad), np.cos(rad)])
+        mean, std = None, None
+    else:
+        mean, std = float(np.mean(vals)), float(np.std(vals))
+        std = std if std > 1e-8 else 1.0
+        series = ((vals - mean) / std).reshape(-1, 1)
 
     X, Y = [], []
+    for i in range(LOOKBACK, len(series)):
+        X.append(series[i - LOOKBACK:i])
+        Y.append(series[i])
+    if len(X) < 8:
+        return None
 
-    for i in range(SEQUENCE_LENGTH, len(values)):
-        X.append(values[i - SEQUENCE_LENGTH:i])
-        Y.append(values[i])
-
-    X = np.asarray(X, dtype=np.float32)
-    Y = np.asarray(Y, dtype=np.float32)
-
-    x_scaler = StandardScaler()
-    y_scaler = StandardScaler()
-
-    x_scaler.fit(values)
-    y_scaler.fit(Y)
-
-    X_scaled = x_scaler.transform(
-        X.reshape(-1, 8)
-    ).reshape(X.shape)
-
-    Y_scaled = y_scaler.transform(Y)
-
-    X_tensor = torch.tensor(X_scaled, dtype=torch.float32)
-    Y_tensor = torch.tensor(Y_scaled, dtype=torch.float32)
-
-    set_seed()
-
-    model = WeatherLSTM().to(DEVICE)
-
-    optimizer = torch.optim.Adam(
-        model.parameters(),
-        lr=0.001
-    )
-
-    loss_function = nn.MSELoss()
+    X_t = torch.tensor(np.asarray(X), dtype=torch.float32)
+    Y_t = torch.tensor(np.asarray(Y), dtype=torch.float32)
+    model = LSTMForecaster(series.shape[1], series.shape[1], hidden=32)
+    opt = torch.optim.Adam(model.parameters(), lr=1e-2)
+    loss_fn = nn.MSELoss()
 
     model.train()
-
-    for epoch in range(LSTM_EPOCHS):
-        optimizer.zero_grad()
-
-        predictions = model(X_tensor)
-        loss = loss_function(predictions, Y_tensor)
-
+    for _ in range(40):
+        opt.zero_grad()
+        loss = loss_fn(model(X_t), Y_t)
         loss.backward()
-        optimizer.step()
-
-    return model, x_scaler, y_scaler
-
-
-# ================= LSTM FORECASTING =================
-
-def forecast_lstm(
-    history,
-    model,
-    x_scaler,
-    y_scaler,
-    future_timestamps
-):
-    predictions = []
-    history = history.copy()
-
-    model.eval()
-
-    for timestamp in future_timestamps:
-        values = to_lstm_values(history)
-
-        last_sequence = values[-SEQUENCE_LENGTH:]
-
-        scaled_sequence = x_scaler.transform(last_sequence)
-
-        X_tensor = torch.tensor(
-            scaled_sequence[np.newaxis, :, :],
-            dtype=torch.float32
-        ).to(DEVICE)
-
-        with torch.no_grad():
-            scaled_prediction = model(X_tensor).cpu().numpy()
-
-        next_values = y_scaler.inverse_transform(
-            scaled_prediction
-        )[0]
-
-        direction = np.rad2deg(
-            np.arctan2(next_values[6], next_values[7])
-        ) % 360
-
-        next_row = {
-            "temperature_2m": next_values[0],
-            "us_aqi": max(0, next_values[1]),
-            "precipitation": max(0, next_values[2]),
-            "relative_humidity_2m": np.clip(next_values[3], 0, 100),
-            "uv_index": max(0, next_values[4]),
-            "wind_speed_10m": max(0, next_values[5]),
-            "wind_direction_10m": direction
-        }
-
-        predictions.append(next_row)
-
-        history = pd.concat(
-            [
-                history,
-                pd.DataFrame([{
-                    **next_row,
-                    "timestamp_utc": timestamp
-                }])
-            ],
-            ignore_index=True
-        )
-
-    return pd.DataFrame(predictions)
+        opt.step()
+    return (model, series, mean, std)
 
 
-# ================= SARIMAX =================
-
-def sarimax_forecast(history, target, horizon):
-
-    values = history[target].to_numpy()
-
-    def fit_and_forecast(series):
+def fit_sarimax(hist_vals):
+    try:
         model = SARIMAX(
-            series,
-            order=(1, 0, 0),
-            seasonal_order=(0, 0, 0, 0),
-            enforce_stationarity=True,
-            enforce_invertibility=True
+            hist_vals,
+            order=(1, 0, 1),
+            seasonal_order=(1, 0, 0, 24),
+            enforce_stationarity=False,
+            enforce_invertibility=False,
         )
+        return model.fit(disp=False)
+    except Exception:
+        return None
 
-        fitted = model.fit(disp=False)
 
-        return np.asarray(
-            fitted.forecast(steps=horizon)
-        )
+def predict_recursive_24h(hist_df, target, ridge, rf, lstm_pack, sarimax_fit):
+    vals = hist_df[target].to_numpy(dtype=float).tolist()
+    ts = pd.to_datetime(hist_df["timestamp_utc"]).tolist()
+    is_wind = target == "wind_direction_10m"
 
-    if target == "wind_direction_10m":
-        radians = np.deg2rad(values)
+    pers_preds, seas_preds, ridge_preds, rf_preds, lstm_preds = [], [], [], [], []
+    last_val = vals[-1]
+    seas_hist = list(vals)
 
-        sin_pred = fit_and_forecast(np.sin(radians))
-        cos_pred = fit_and_forecast(np.cos(radians))
+    lstm_seq = None
+    if lstm_pack is not None:
+        lstm_model, base_series, mean, std = lstm_pack
+        lstm_seq = base_series[-LOOKBACK:].copy()
+        lstm_model.eval()
 
-        predictions = np.rad2deg(
-            np.arctan2(sin_pred, cos_pred)
-        ) % 360
+    for _ in range(HORIZON):
+        next_ts = ts[-1] + pd.Timedelta(hours=1)
+        pers_preds.append(last_val)
+        seas_preds.append(seas_hist[-HORIZON] if len(seas_hist) >= HORIZON else seas_hist[-1])
 
+        x_row = make_row_features(np.asarray(vals, dtype=float), ts, target).reshape(1, -1)
+        r_out = ridge.predict(x_row)[0]
+        f_out = rf.predict(x_row)[0]
+
+        if is_wind:
+            r_val = float(np.rad2deg(np.arctan2(r_out[0], r_out[1])) % 360.0)
+            f_val = float(np.rad2deg(np.arctan2(f_out[0], f_out[1])) % 360.0)
+        else:
+            r_val = float(r_out)
+            f_val = float(f_out)
+
+        ridge_preds.append(r_val)
+        rf_preds.append(f_val)
+
+        if lstm_seq is not None:
+            with torch.no_grad():
+                out = lstm_model(torch.tensor(lstm_seq[None, :, :], dtype=torch.float32)).numpy()[0]
+            if is_wind:
+                norm = np.hypot(out[0], out[1]) + 1e-8
+                out_norm = out / norm
+                l_val = float(np.rad2deg(np.arctan2(out_norm[0], out_norm[1])) % 360.0)
+                lstm_seq = np.vstack([lstm_seq[1:], out_norm])
+            else:
+                l_val = float(out[0] * std + mean)
+                lstm_seq = np.vstack([lstm_seq[1:], [out[0]]])
+            lstm_preds.append(l_val)
+        else:
+            lstm_preds.append(f_val)
+
+        vals.append(f_val)
+        seas_hist.append(f_val)
+        ts.append(next_ts)
+
+    if sarimax_fit is not None:
+        try:
+            s_preds = np.asarray(sarimax_fit.forecast(steps=HORIZON), dtype=float)
+            if is_wind:
+                s_preds = s_preds % 360.0
+        except Exception:
+            s_preds = np.asarray(seas_preds, dtype=float)
     else:
-        predictions = fit_and_forecast(values)
+        s_preds = np.asarray(seas_preds, dtype=float)
 
-    if target == "temperature_2m":
-        predictions = np.clip(predictions, -10, 60)
+    return {
+        "Persistence": np.asarray(pers_preds, dtype=float),
+        "Seasonal Naive": np.asarray(seas_preds, dtype=float),
+        "SARIMAX": s_preds,
+        "Ridge": np.asarray(ridge_preds, dtype=float),
+        "Random Forest": np.asarray(rf_preds, dtype=float),
+        "LSTM": np.asarray(lstm_preds, dtype=float),
+    }
 
-    if target in [
-        "precipitation",
-        "uv_index",
-        "wind_speed_10m",
-        "us_aqi"
-    ]:
-        predictions = np.maximum(predictions, 0)
-
-    if target == "relative_humidity_2m":
-        predictions = np.clip(predictions, 0, 100)
-
-    return predictions
-
-
-# ================= MAIN ROLLING VALIDATION =================
 
 def main():
-
-    set_seed()
-
+    os.makedirs("reports", exist_ok=True)
     df = pd.read_csv(DATA_PATH)
+    df["timestamp_utc"] = pd.to_datetime(df["timestamp_utc"])
+    df = df.sort_values("timestamp_utc").reset_index(drop=True)
 
-    df["timestamp_utc"] = pd.to_datetime(
-        df["timestamp_utc"],
-        utc=True
-    )
-
-    df = df.sort_values(
-        "timestamp_utc"
-    ).reset_index(drop=True)
-
-    all_results = []
-
-    for fold_number, origin in enumerate(FOLD_ORIGINS, start=1):
-
-        print(f"\n========== FOLD {fold_number} ==========")
-
-        train = df.iloc[:origin].copy()
-        test = df.iloc[origin:origin + HORIZON].copy()
-
-        print("Training records:", len(train))
-        print("Validation records:", len(test))
-
-        if len(test) != HORIZON:
-            print("Skipping incomplete fold.")
+    rows = []
+    for fold_idx, origin in enumerate(FOLD_ORIGINS, start=1):
+        if origin + HORIZON > len(df):
             continue
-
-        history = train[["timestamp_utc"] + TARGETS].copy()
-        timestamps = test["timestamp_utc"].tolist()
-
-        # Train Random Forest and Ridge
-        models = train_models(history)
-
-        # Train LSTM
-        print("Training LSTM...")
-        lstm_model, lstm_x_scaler, lstm_y_scaler = train_lstm(history)
-
-        # Random Forest forecast
-        rf_predictions = forecast_recursive(
-            history,
-            models,
-            timestamps,
-            model_type="rf"
-        )
-
-        # Ridge forecast
-        ridge_predictions = forecast_recursive(
-            history,
-            models,
-            timestamps,
-            model_type="ridge"
-        )
-
-        # LSTM forecast
-        lstm_predictions = forecast_lstm(
-            history,
-            lstm_model,
-            lstm_x_scaler,
-            lstm_y_scaler,
-            timestamps
-        )
+        hist_df = df.iloc[:origin].copy()
+        test_df = df.iloc[origin:origin + HORIZON].copy()
 
         for target in TARGETS:
+            is_wind = target == "wind_direction_10m"
+            y_true = test_df[target].to_numpy(dtype=float)
 
-            actual = test[target].to_numpy()
+            ridge, rf = fit_tabular_models(hist_df, target)
+            lstm_pack = fit_lstm(hist_df, target)
+            sarimax_fit = fit_sarimax(hist_df[target].to_numpy(dtype=float))
 
-            sarimax_predictions = sarimax_forecast(
-                history,
-                target,
-                HORIZON
-            )
-
-            baseline_predictions = {
-
-                "Persistence": np.repeat(
-                    history[target].iloc[-1],
-                    HORIZON
-                ),
-
-                "Seasonal Naive": history[target].iloc[-24:].to_numpy(),
-
-                "Recursive Random Forest": (
-                    rf_predictions[target].to_numpy()
-                ),
-
-                "Recursive Ridge": (
-                    ridge_predictions[target].to_numpy()
-                ),
-
-                "SARIMAX": sarimax_predictions,
-
-                "LSTM": (
-                    lstm_predictions[target].to_numpy()
-                )
-            }
-
-            for model_name, predicted in baseline_predictions.items():
-
-                mae, rmse = calculate_metrics(
-                    actual,
-                    predicted,
-                    target
-                )
-
-                all_results.append({
-                    "fold": fold_number,
+            preds = predict_recursive_24h(hist_df, target, ridge, rf, lstm_pack, sarimax_fit)
+            for model_name, y_pred in preds.items():
+                mae, rmse, r2 = calc_metrics(y_true, y_pred, is_wind=is_wind)
+                rows.append({
+                    "fold": fold_idx,
+                    "origin": origin,
                     "target": target,
                     "model": model_name,
                     "MAE": mae,
-                    "RMSE": rmse
+                    "RMSE": rmse,
+                    "R2": r2,
                 })
 
-                print(
-                    f"{target} | {model_name} | "
-                    f"MAE: {mae:.3f} | RMSE: {rmse:.3f}"
-                )
+    res_df = pd.DataFrame(rows)
+    res_df.to_csv(RESULT_PATH, index=False)
 
-    results = pd.DataFrame(all_results)
-
-    os.makedirs("reports", exist_ok=True)
-
-    results.to_csv(
-        RESULT_PATH,
-        index=False
-    )
-
-    summary = (
-        results.groupby(["target", "model"])[["MAE", "RMSE"]]
+    summary_df = (
+        res_df.groupby(["target", "model"], as_index=False)[["MAE", "RMSE", "R2"]]
         .mean()
-        .reset_index()
+        .sort_values(["target", "MAE"])
     )
+    summary_df.to_csv(SUMMARY_PATH, index=False)
 
-    print("\n========== OVERALL RESULTS ==========")
-    print(summary.to_string(index=False))
+    best_df = (
+        summary_df.sort_values(["target", "MAE"])
+        .groupby("target", as_index=False)
+        .first()[["target", "model", "MAE", "RMSE", "R2"]]
+    )
+    best_df.to_csv(BEST_PATH, index=False)
 
-    print("\nSaved to:", RESULT_PATH)
+    print("Saved:", RESULT_PATH)
+    print("Saved:", SUMMARY_PATH)
+    print("Saved:", BEST_PATH)
+    print("\nBEST MODEL PER TARGET")
+    print(best_df.to_string(index=False))
 
 
 if __name__ == "__main__":
     main()
+    
