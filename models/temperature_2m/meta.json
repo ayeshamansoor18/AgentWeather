@@ -1,0 +1,8 @@
+{
+  "target": "temperature_2m",
+  "model_name": "Ridge",
+  "artifact_dir": "models\\temperature_2m",
+  "updated_at": "2026-12-25T17:58:36.049872+00:00",
+  "kind": "sklearn",
+  "bundle_file": "model.joblib"
+}

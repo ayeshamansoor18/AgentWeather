@@ -1,0 +1,8 @@
+{
+  "target": "wind_direction_10m",
+  "model_name": "Random Forest",
+  "artifact_dir": "models\\wind_direction_10m",
+  "updated_at": "2026-12-25T17:58:41.823396+00:00",
+  "kind": "rf_circular",
+  "bundle_file": "model.joblib"
+}
