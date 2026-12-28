@@ -1,0 +1,56 @@
+{
+  "generated_at": "2026-12-28T09:52:14.796699+00:00",
+  "city": "Karachi",
+  "overall_status": "DRIFT",
+  "targets": {
+    "precipitation": {
+      "psi": 0.0,
+      "z_shift": 0.0774,
+      "ref_mean": 0.0012,
+      "forecast_mean": 0.0,
+      "status": "OK"
+    },
+    "relative_humidity_2m": {
+      "psi": 3.101,
+      "z_shift": 0.55,
+      "ref_mean": 46.0774,
+      "forecast_mean": 36.1667,
+      "status": "DRIFT"
+    },
+    "temperature_2m": {
+      "psi": 12.2204,
+      "z_shift": 1.5315,
+      "ref_mean": 20.4744,
+      "forecast_mean": 14.8156,
+      "status": "DRIFT"
+    },
+    "us_aqi": {
+      "psi": 11.8402,
+      "z_shift": 0.4461,
+      "ref_mean": 126.631,
+      "forecast_mean": 116.1435,
+      "status": "DRIFT"
+    },
+    "uv_index": {
+      "psi": 0.0006,
+      "z_shift": 0.0038,
+      "ref_mean": 1.1229,
+      "forecast_mean": 1.1292,
+      "status": "OK"
+    },
+    "wind_direction_10m": {
+      "psi": 10.0085,
+      "z_shift": 1.022,
+      "ref_mean": 168.6905,
+      "forecast_mean": 26.088,
+      "status": "DRIFT"
+    },
+    "wind_speed_10m": {
+      "psi": 12.3545,
+      "z_shift": 0.2813,
+      "ref_mean": 7.0714,
+      "forecast_mean": 7.7,
+      "status": "DRIFT"
+    }
+  }
+}
