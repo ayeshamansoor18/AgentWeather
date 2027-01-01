@@ -1,32 +1,32 @@
 {
-  "run_id": "20261228T095127Z",
-  "engine": "fallback_sequential",
-  "completed_at": "2026-12-28T09:52:14.929684+00:00",
+  "run_id": "20270101T090257Z",
+  "engine": "langgraph",
+  "completed_at": "2027-01-01T09:03:43.675259+00:00",
   "success": true,
   "drift_status": "DRIFT",
   "steps": [
     {
       "node": "forecast_agent",
       "ok": true,
-      "seconds": 43.016,
+      "seconds": 35.613,
       "output": "Saved 24h forecast -> C:\\Users\\ayesh\\Desktop\\AgentWeather\\reports\\forecast_24h.json"
     },
     {
       "node": "alert_agent",
       "ok": true,
-      "seconds": 0.504,
-      "output": "Saved alerts -> C:\\Users\\ayesh\\Desktop\\AgentWeather\\reports\\alerts_24h.json | webhook: skipped_no_webhook\n{\n  \"general_public\": {\n    \"total_alerts\": 0,\n    \"critical\": 0,\n    \"high\": 0,\n    \"moderate\": 0\n  },\n  \"sensitive_groups\": {\n    \"total_alerts\": 24,\n    \"critical\": 0,\n    \"high\": 0,\n    \"moderate\": 24\n  },\n  \"outdoor_workers\": {\n    \"total_alerts\": 0,\n    \"critical\": 0,\n    \"high\": 0,\n    \"moderate\": 0\n  }\n}"
+      "seconds": 0.432,
+      "output": "Saved alerts -> C:\\Users\\ayesh\\Desktop\\AgentWeather\\reports\\alerts_24h.json | webhook: skipped_no_webhook\n{\n  \"general_public\": {\n    \"total_alerts\": 0,\n    \"critical\": 0,\n    \"high\": 0,\n    \"moderate\": 0\n  },\n  \"sensitive_groups\": {\n    \"total_alerts\": 0,\n    \"critical\": 0,\n    \"high\": 0,\n    \"moderate\": 0\n  },\n  \"outdoor_workers\": {\n    \"total_alerts\": 0,\n    \"critical\": 0,\n    \"high\": 0,\n    \"moderate\": 0\n  }\n}"
     },
     {
       "node": "report_agent",
       "ok": true,
-      "seconds": 1.48,
-      "output": "Saved report -> C:\\Users\\ayesh\\Desktop\\AgentWeather\\reports\\weather_report_24h.md | mode: fallback_groq_error:HTTP Error 403: Forbidden\nSaved metadata -> C:\\Users\\ayesh\\Desktop\\AgentWeather\\reports\\weather_report_24h.json"
+      "seconds": 0.39,
+      "output": "Saved report -> C:\\Users\\ayesh\\Desktop\\AgentWeather\\reports\\weather_report_24h.md | mode: fallback_no_groq_key\nSaved metadata -> C:\\Users\\ayesh\\Desktop\\AgentWeather\\reports\\weather_report_24h.json"
     },
     {
       "node": "drift_agent",
       "ok": true,
-      "seconds": 1.989,
+      "seconds": 1.91,
       "output": "Saved drift report -> C:\\Users\\ayesh\\Desktop\\AgentWeather\\reports\\drift_report.json | overall: DRIFT",
       "drift_status": "DRIFT"
     }

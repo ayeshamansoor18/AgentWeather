@@ -9,3 +9,7 @@ pyarrow
 confluent-kafka
 scikit-learn>=1.4.0
 statsmodels>=0.14.0
+torch
+joblib
+streamlit
+langgraph

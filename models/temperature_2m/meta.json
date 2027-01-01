@@ -1,8 +1,34 @@
 {
   "target": "temperature_2m",
-  "model_name": "Ridge",
+  "model_name": "Seasonal Naive",
   "artifact_dir": "models\\temperature_2m",
-  "updated_at": "2026-12-25T17:58:36.049872+00:00",
-  "kind": "sklearn",
-  "bundle_file": "model.joblib"
+  "updated_at": "2026-12-30T06:37:57.049747+00:00",
+  "kind": "rule_based",
+  "season_lag": 24,
+  "last_values": [
+    12.7,
+    12.6,
+    12.7,
+    13.1,
+    14.8,
+    17.3,
+    19.7,
+    21.2,
+    22.3,
+    22.9,
+    22.9,
+    22.5,
+    21.8,
+    20.3,
+    19.2,
+    18.3,
+    18.0,
+    17.9,
+    17.0,
+    16.4,
+    16.1,
+    16.2,
+    15.9,
+    15.5
+  ]
 }

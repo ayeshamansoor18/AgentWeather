@@ -2,7 +2,7 @@
   "target": "precipitation",
   "model_name": "Persistence",
   "artifact_dir": "models\\precipitation",
-  "updated_at": "2026-12-25T17:58:36.039895+00:00",
+  "updated_at": "2026-12-30T06:37:57.042143+00:00",
   "kind": "rule_based",
   "season_lag": 1,
   "last_values": [
