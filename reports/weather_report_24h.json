@@ -1,5 +1,5 @@
 {
-  "generated_at": "2027-01-01T09:03:41.722844+00:00",
+  "generated_at": "2027-01-01T09:41:49.075797+00:00",
   "city": "Karachi",
   "generator": "fallback_no_groq_key",
   "stats": {
@@ -33,5 +33,5 @@
       "moderate": 0
     }
   },
-  "report_file": "reports\\weather_report_24h.md"
+  "report_file": "reports/weather_report_24h.md"
 }
