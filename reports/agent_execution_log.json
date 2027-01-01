@@ -1,32 +1,32 @@
 {
-  "run_id": "20270101T094651Z",
+  "run_id": "20270101T180831Z",
   "engine": "langgraph",
-  "completed_at": "2027-01-01T09:46:54.695533+00:00",
+  "completed_at": "2027-01-01T18:08:34.519743+00:00",
   "success": false,
   "drift_status": "DRIFT",
   "steps": [
     {
       "node": "forecast_agent",
       "ok": false,
-      "seconds": 1.774,
+      "seconds": 2.17,
       "output": "Traceback (most recent call last):\n  File \"/home/runner/work/AgentWeather/AgentWeather/src/agents/forecast_agent.py\", line 184, in <module>\n    main()\n  File \"/home/runner/work/AgentWeather/AgentWeather/src/agents/forecast_agent.py\", line 101, in main\n    raise FileNotFoundError(f\"Missing {DATA_PATH}\")\nFileNotFoundError: Missing /home/runner/work/AgentWeather/AgentWeather/data/processed_hourly.csv"
     },
     {
       "node": "alert_agent",
       "ok": true,
-      "seconds": 0.042,
+      "seconds": 0.047,
       "output": "Saved alerts -> /home/runner/work/AgentWeather/AgentWeather/reports/alerts_24h.json | webhook: skipped_no_webhook\n{\n  \"general_public\": {\n    \"total_alerts\": 0,\n    \"critical\": 0,\n    \"high\": 0,\n    \"moderate\": 0\n  },\n  \"sensitive_groups\": {\n    \"total_alerts\": 0,\n    \"critical\": 0,\n    \"high\": 0,\n    \"moderate\": 0\n  },\n  \"outdoor_workers\": {\n    \"total_alerts\": 0,\n    \"critical\": 0,\n    \"high\": 0,\n    \"moderate\": 0\n  }\n}"
     },
     {
       "node": "report_agent",
       "ok": true,
-      "seconds": 0.04,
+      "seconds": 0.048,
       "output": "Saved report -> /home/runner/work/AgentWeather/AgentWeather/reports/weather_report_24h.md | mode: fallback_no_groq_key\nSaved metadata -> /home/runner/work/AgentWeather/AgentWeather/reports/weather_report_24h.json"
     },
     {
       "node": "drift_agent",
       "ok": false,
-      "seconds": 0.284,
+      "seconds": 0.328,
       "output": "Traceback (most recent call last):\n  File \"/home/runner/work/AgentWeather/AgentWeather/src/agents/drift_agent.py\", line 107, in <module>\n    main()\n  File \"/home/runner/work/AgentWeather/AgentWeather/src/agents/drift_agent.py\", line 102, in main\n    payload = run_drift_check()\n              ^^^^^^^^^^^^^^^^^\n  File \"/home/runner/work/AgentWeather/AgentWeather/src/agents/drift_agent.py\", line 50, in run_drift_check\n    raise FileNotFoundError(f\"Missing {data_path}\")\nFileNotFoundError: Missing /home/runner/work/AgentWeather/AgentWeather/data/processed_hourly.csv",
       "drift_status": "DRIFT"
     }
