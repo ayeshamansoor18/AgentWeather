@@ -20,5 +20,5 @@ jobs:
       - run: python src/agents/graph_workflow.py
       - run: |
           git config user.name bot && git config user.email bot@users.noreply.github.com
-          git add models logs
+          git add models reports
           git diff --cached --quiet || (git commit -m "hourly run" && git pull --rebase && git push)
